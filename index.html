@@ -92,8 +92,8 @@
             event.preventDefault(); // Prevents the page from reloading
 
             var text = document.getElementById("textbox").value;
-            var shares = document.getElementById("shares").value;
-            var threshold = document.getElementById("threshold").value;
+            var shares = Number(document.getElementById("shares").value);
+            var threshold = Number(document.getElementById("threshold").value);
             
             var button = document.getElementById("submit"); 
             button.disabled = true;
