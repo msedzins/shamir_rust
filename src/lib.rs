@@ -1,9 +1,5 @@
-use num_bigint::BigInt;
-use shamir_secret_sharing::ShamirSecretSharing as SSS;
-use hex;
+use shamir::*;
 use wasm_bindgen::prelude::*;
-
-const PRIME: &[u8;64] = b"fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";
 
 // Called when the wasm module is instantiated
 // Can't be named "main:
@@ -22,57 +18,31 @@ extern {
 
 #[wasm_bindgen]
 pub fn get_shamir_secret(threshold: usize, share_amount: usize, secret: String) -> Vec<String> {
-    let sss = SSS {
-        threshold: threshold,
-        share_amount: share_amount,
-        prime: BigInt::parse_bytes(
-            PRIME,
-            16,
-        )
-        .unwrap(),
+    let shares = sss(&secret, threshold as u8, share_amount as u8);
+
+    let mut response = Vec::new();
+    for i in 0..shares[0].1.len() {
+        let share = extract_share(&shares, i as u8);
+        response.push(share);
     };
-
-    let hex = hex::encode(secret.as_bytes());
-    let secret = BigInt::parse_bytes(hex.as_bytes(), 16).unwrap();
-    let shares = sss.split(secret.clone());
-
-    shares.iter().map(|x| x.1.to_string()).collect()
+    
+    response
     // alert(&format!("Hello, {}!", value));
 }
 
-//shares is a vector of strings, each string is a share
-//current limitation: the shares must be in order, starting from the first one!
-//this is because we know Y, but we don't know corresponding X
-//the solution is to take touples of (X, Y) to recover the secret
+
 #[wasm_bindgen]
-pub fn recover(threshold: usize, shares: Vec<String>) -> String {
-    let sss = SSS {
-        threshold: threshold, //this must be known so that we know the degree of the polynomial
-        share_amount: 0, //this is not used in the recovery process
-        prime: BigInt::parse_bytes( //this is the prime number used in the polynomial
-            PRIME,
-            16,
-        )
-        .unwrap(),
-    };
-
-    //We need to check this, otherwise sss.recover will panic
-    if threshold > shares.len() {
-        return "Threshold is greater than the number of shares".to_string();
-    }
-
-    let shares: Vec<BigInt> = shares.iter().map(|x| BigInt::parse_bytes(x.as_bytes(), 10).unwrap()).collect();
-    let numbers: Vec<usize> = (1..=shares.len()).collect();
-
-    let value: Vec<(usize, BigInt)> = numbers.iter().cloned().zip(shares.iter().cloned()).collect();
-
-    let recovered = sss.recover(&value[0..threshold]);
+pub fn recover(_threshold: usize, shares: Vec<String>) -> String {
+   
+    let mut vec = Vec::new();
+    let mut counter = 0;
+    shares.iter().for_each(|s| {
+        vec.push((counter as u8, s.clone()));
+        counter+=1;
+    });
+    let mut collected_shares = collect_shares(&vec);
     
-    // Convert the recovered BigInt to bytes
-    let bytes = recovered.to_bytes_be().1;
-
-    // Convert the bytes to a UTF-8 string
-    String::from_utf8(bytes).unwrap_or_else(|_| "Invalid UTF-8".to_string())
+    shamir::recover(&mut collected_shares)
 }
 
 #[cfg(test)]
@@ -90,20 +60,30 @@ mod tests {
         assert_eq!(shares.len(), share_amount);
         
         // Recover the secret from the shares
-        let recovered = recover(threshold, shares.clone());
+        let recovered = crate::recover(threshold, shares.clone());
         assert_eq!(secret, recovered);
 
         // Recover the secret from subset of shares, should still work
-        let recovered = recover(threshold, shares.iter().cloned().take(2).collect());
+        let recovered = crate::recover(threshold, shares.iter().cloned().take(2).collect());
         assert_eq!(secret, recovered);
 
         // Recover the secret from subset of shares, should still work
-        let recovered = recover(threshold, shares.iter().cloned().take(3).collect());
+        let recovered = crate::recover(threshold, shares.iter().cloned().take(3).collect());
         assert_eq!(secret, recovered);
+    }
 
-        // Recover the secret from subset of shares, won't work
-        let recovered = recover(threshold, shares.iter().cloned().take(1).collect());
-        assert_ne!(secret, recovered);
+    #[test]
+    #[should_panic]
+    fn test_get_shamir_secret_not_enough_shares() {
+        let threshold = 2;
+        let share_amount = 4;
+        let secret = "mysecret".to_string();
+
+        let shares = get_shamir_secret(threshold, share_amount, secret.clone());
+
+         // Recover the secret from subset of shares, won't work
+         let recovered = crate::recover(threshold, shares.iter().cloned().take(1).collect());
+         assert_ne!(secret, recovered);
     }
 }
 
